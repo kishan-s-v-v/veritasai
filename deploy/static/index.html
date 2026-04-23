@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>VeritasAI — Early Fake News Detection</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Syne:wght@400;700;800&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+<style>
+/* ── Reset ──────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#04060a;--surface:#0b0e14;--surface2:#111520;
+  --border:rgba(255,255,255,0.07);--border-hi:rgba(255,255,255,0.14);
+  --text:#dde1eb;--muted:#555f70;--dim:#2a3040;
+  --red:#e03e3e;--red-dim:rgba(224,62,62,0.12);--red-glow:rgba(224,62,62,0.22);
+  --green:#25c26e;--green-dim:rgba(37,194,110,0.1);
+  --amber:#f59e0b;--blue:#38bdf8;
+  --f-display:'Syne',sans-serif;
+  --f-body:'Libre Baskerville',serif;
+  --f-mono:'DM Mono',monospace;
+  --r:6px;--r-lg:14px;
+}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:var(--f-body);
+  font-size:16px;line-height:1.65;overflow-x:hidden;min-height:100vh}
+
+/* ── Grain overlay ──────────────────────────────────── */
+body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity:0.025}
+
+/* ── Scan lines ─────────────────────────────────────── */
+body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.05) 2px,rgba(0,0,0,0.05) 4px)}
+
+.page{position:relative;z-index:1}
+
+/* ── NAV ────────────────────────────────────────────── */
+nav{display:flex;align-items:center;justify-content:space-between;
+  padding:16px 40px;border-bottom:1px solid var(--border);
+  background:rgba(4,6,10,0.8);backdrop-filter:blur(20px);
+  position:sticky;top:0;z-index:100}
+.logo{display:flex;align-items:center;gap:10px;
+  font-family:var(--f-display);font-weight:800;font-size:18px;letter-spacing:-0.5px}
+.logo-mark{width:28px;height:28px}
+.logo-word em{font-style:normal;color:var(--red)}
+.nav-right{display:flex;align-items:center;gap:16px}
+.nav-tabs{display:flex;gap:2px;background:var(--surface);
+  border:1px solid var(--border);border-radius:999px;padding:4px}
+.nav-tab{font-family:var(--f-mono);font-size:11px;letter-spacing:0.05em;
+  padding:5px 14px;border-radius:999px;cursor:pointer;color:var(--muted);
+  border:none;background:transparent;transition:all 0.2s}
+.nav-tab:hover{color:var(--text);background:rgba(255,255,255,0.06)}
+.nav-tab.active{background:var(--red-dim);color:var(--red);border:1px solid rgba(224,62,62,0.25)}
+.pulse-dot{width:7px;height:7px;border-radius:50%;background:var(--green);
+  box-shadow:0 0 8px var(--green);animation:blink 2s ease-in-out infinite}
+.nav-status{font-family:var(--f-mono);font-size:11px;color:var(--muted);
+  display:flex;align-items:center;gap:7px}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0.3}}
+
+/* ── HERO ───────────────────────────────────────────── */
+.hero{padding:72px 40px 56px;text-align:center;position:relative}
+.hero-glow{position:absolute;top:-100px;left:50%;transform:translateX(-50%);
+  width:600px;height:600px;border-radius:50%;
+  background:radial-gradient(ellipse,rgba(224,62,62,0.07) 0%,transparent 70%);
+  pointer-events:none}
+.hero-badge{display:inline-flex;align-items:center;gap:7px;
+  background:var(--red-dim);border:1px solid rgba(224,62,62,0.25);
+  border-radius:999px;padding:5px 16px;
+  font-family:var(--f-mono);font-size:11px;letter-spacing:0.1em;color:var(--red);
+  margin-bottom:28px;animation:up 0.6s ease 0.1s both}
+.hero h1{font-family:var(--f-display);font-weight:800;
+  font-size:clamp(34px,5.5vw,64px);line-height:1.04;letter-spacing:-2.5px;
+  margin-bottom:20px;animation:up 0.7s ease 0.2s both}
+.hero h1 em{font-style:normal;color:var(--red)}
+.hero-sub{max-width:520px;margin:0 auto 44px;color:var(--muted);
+  font-size:17px;font-weight:400;animation:up 0.7s ease 0.35s both}
+.hero-kpis{display:flex;justify-content:center;gap:48px;
+  animation:fade 0.8s ease 0.5s both}
+.kpi-val{font-family:var(--f-mono);font-size:30px;font-weight:500;color:var(--text)}
+.kpi-val sup{font-size:14px;color:var(--red);margin-left:1px}
+.kpi-label{font-family:var(--f-mono);font-size:10px;color:var(--muted);letter-spacing:0.1em}
+@keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+
+/* ── MAIN ───────────────────────────────────────────── */
+.main{padding:0 40px 80px;max-width:1300px;margin:0 auto}
+
+/* ── TAB CONTENT ────────────────────────────────────── */
+.tab-pane{display:none}.tab-pane.active{display:block}
+
+/* ── CARD ───────────────────────────────────────────── */
+.card{background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r-lg);padding:28px;transition:border-color 0.3s}
+.card:hover{border-color:var(--border-hi)}
+.card-label{font-family:var(--f-display);font-weight:700;font-size:12px;
+  letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);margin-bottom:20px}
+
+/* ── ANALYSER GRID ──────────────────────────────────── */
+.analyser-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-bottom:30px}
+
+/* ── EXAMPLES ───────────────────────────────────────── */
+.examples{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:24px}
+.ex-card{background:var(--surface2);border:1px solid var(--border);
+  border-radius:var(--r);padding:14px;cursor:pointer;
+  transition:border-color 0.2s,background 0.2s}
+.ex-card:hover{border-color:var(--border-hi);background:rgba(255,255,255,0.03)}
+.ex-tag{font-family:var(--f-mono);font-size:10px;letter-spacing:0.08em;margin-bottom:6px}
+.ex-tag.fake{color:var(--red)}.ex-tag.real{color:var(--green)}
+.ex-text{font-size:13px;line-height:1.45;color:var(--text)}
+
+/* ── FORM ───────────────────────────────────────────── */
+.field{margin-bottom:16px}
+.field label{display:block;font-family:var(--f-mono);font-size:10px;
+  letter-spacing:0.08em;color:var(--muted);margin-bottom:6px}
+.field label span{color:var(--red)}
+textarea,input[type=text],input[type=number],select{
+  width:100%;background:rgba(255,255,255,0.03);
+  border:1px solid var(--border);border-radius:var(--r);
+  color:var(--text);font-family:var(--f-body);font-size:14px;
+  padding:9px 12px;outline:none;
+  transition:border-color 0.2s,box-shadow 0.2s}
+textarea:focus,input:focus,select:focus{
+  border-color:rgba(224,62,62,0.4);box-shadow:0 0 0 3px rgba(224,62,62,0.07)}
+textarea{min-height:80px;resize:none;line-height:1.5}
+select{cursor:pointer}
+select option{background:var(--surface)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+/* Slider */
+.slider-row{display:flex;align-items:center;gap:10px}
+input[type=range]{flex:1;height:3px;-webkit-appearance:none;appearance:none;
+  background:var(--dim);border-radius:99px;outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;
+  width:13px;height:13px;border-radius:50%;background:var(--red);cursor:pointer;
+  box-shadow:0 0 7px rgba(224,62,62,0.5)}
+.slider-num{font-family:var(--f-mono);font-size:12px;color:var(--red);min-width:28px;text-align:right}
+
+/* API toggle */
+.api-row{display:flex;align-items:center;gap:9px;
+  background:rgba(56,189,248,0.05);border:1px solid rgba(56,189,248,0.15);
+  border-radius:var(--r);padding:9px 12px;cursor:pointer;margin-bottom:16px}
+.api-row input{accent-color:var(--blue);cursor:pointer}
+.api-row span{font-family:var(--f-mono);font-size:11px;color:var(--blue)}
+
+/* Analyse button */
+.btn{width:100%;border:none;border-radius:var(--r);
+  font-family:var(--f-display);font-weight:700;font-size:14px;
+  letter-spacing:0.05em;padding:14px;cursor:pointer;position:relative;
+  overflow:hidden;transition:transform 0.15s,box-shadow 0.15s;margin-top:4px}
+.btn-primary{background:var(--red);color:#fff}
+.btn-primary::before{content:'';position:absolute;inset:0;
+  background:linear-gradient(135deg,rgba(255,255,255,0.13) 0%,transparent 60%)}
+.btn-primary:hover{transform:translateY(-1px);box-shadow:0 8px 24px rgba(224,62,62,0.35)}
+.btn-primary:active{transform:none}
+.btn-primary.busy{opacity:0.7;pointer-events:none}
+
+/* ── RESULT ─────────────────────────────────────────── */
+.result-panel{display:flex;flex-direction:column;gap:18px}
+
+.verdict{border-radius:var(--r-lg);border:1px solid var(--border);
+  padding:24px;text-align:center;min-height:130px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  position:relative;overflow:hidden;transition:all 0.5s}
+.verdict.fake{border-color:rgba(224,62,62,0.35);background:rgba(224,62,62,0.04)}
+.verdict.fake::before{content:'';position:absolute;inset:0;
+  background:radial-gradient(ellipse at 50% 0%,var(--red-glow),transparent 70%);pointer-events:none}
+.verdict.real{border-color:rgba(37,194,110,0.3);background:rgba(37,194,110,0.04)}
+.verdict.real::before{content:'';position:absolute;inset:0;
+  background:radial-gradient(ellipse at 50% 0%,rgba(37,194,110,0.18),transparent 70%);pointer-events:none}
+.verdict.idle{border-color:var(--dim)}
+.verdict-word{font-family:var(--f-display);font-weight:800;font-size:40px;
+  letter-spacing:-1px;line-height:1}
+.verdict.fake .verdict-word{color:var(--red)}
+.verdict.real .verdict-word{color:var(--green)}
+.verdict.idle .verdict-word{color:var(--muted);font-size:18px;font-weight:400}
+.verdict-conf{font-family:var(--f-mono);font-size:12px;color:var(--muted);margin-top:6px}
+.verdict-conf strong{color:var(--text)}
+
+/* Risk bar */
+.risk-wrap{margin-top:2px}
+.risk-hdr{display:flex;justify-content:space-between;
+  font-family:var(--f-mono);font-size:10px;color:var(--muted);margin-bottom:6px}
+.risk-track{height:6px;border-radius:99px;background:var(--dim);overflow:hidden}
+.risk-fill{height:100%;border-radius:99px;width:0%;
+  background:linear-gradient(90deg,var(--green),var(--amber),var(--red));
+  transition:width 0.85s cubic-bezier(0.34,1.56,0.64,1)}
+
+/* Signal bars */
+.signals{display:flex;flex-direction:column;gap:7px}
+.sig-row{display:flex;align-items:center;gap:9px}
+.sig-name{font-family:var(--f-mono);font-size:10px;color:var(--muted);min-width:128px;letter-spacing:0.03em}
+.sig-track{flex:1;height:4px;border-radius:99px;background:var(--dim);overflow:hidden}
+.sig-fill{height:100%;border-radius:99px;transition:width 0.7s cubic-bezier(0.34,1.56,0.64,1)}
+.sig-pct{font-family:var(--f-mono);font-size:10px;color:var(--text);min-width:32px;text-align:right}
+
+/* Attention weights */
+.attn-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.attn-card{background:var(--surface2);border:1px solid var(--border);
+  border-radius:var(--r);padding:12px 8px;text-align:center;transition:border-color 0.3s}
+.attn-card.top{border-color:rgba(224,62,62,0.3)}
+.attn-icon{font-size:18px;margin-bottom:4px}
+.attn-name{font-family:var(--f-mono);font-size:9px;color:var(--muted);
+  text-transform:uppercase;letter-spacing:0.07em;margin-bottom:7px}
+.attn-bar{height:3px;border-radius:99px;background:var(--red);opacity:0.25;
+  margin:0 auto;transition:all 0.5s}
+.attn-pct{font-family:var(--f-mono);font-size:12px;color:var(--text);margin-top:5px}
+
+/* Chart */
+.chart-wrap{height:72px;position:relative}
+canvas.chart{width:100%;height:100%}
+
+/* ── HISTORY TABLE ──────────────────────────────────── */
+.hist-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.hist-title{font-family:var(--f-display);font-weight:700;font-size:17px}
+.btn-sm{font-family:var(--f-mono);font-size:11px;color:var(--muted);
+  background:none;border:1px solid var(--border);border-radius:var(--r);
+  padding:4px 10px;cursor:pointer;transition:all 0.2s}
+.btn-sm:hover{color:var(--red);border-color:rgba(224,62,62,0.3)}
+table{width:100%;border-collapse:collapse}
+th{font-family:var(--f-mono);font-size:10px;letter-spacing:0.09em;
+  text-transform:uppercase;color:var(--muted);padding:9px 13px;
+  border-bottom:1px solid var(--border);text-align:left;font-weight:400}
+td{padding:11px 13px;border-bottom:1px solid rgba(255,255,255,0.03);font-size:13px}
+tr:hover td{background:rgba(255,255,255,0.015)}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;
+  border-radius:4px;font-family:var(--f-mono);font-size:11px;font-weight:500}
+.badge.fake{background:rgba(224,62,62,0.12);color:var(--red);border:1px solid rgba(224,62,62,0.2)}
+.badge.real{background:var(--green-dim);color:var(--green);border:1px solid rgba(37,194,110,0.2)}
+.bd{width:5px;height:5px;border-radius:50%;background:currentColor}
+
+/* ── DATASET TAB ────────────────────────────────────── */
+.ds-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px}
+.ds-card{background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r-lg);padding:20px}
+.ds-label{font-family:var(--f-mono);font-size:10px;letter-spacing:0.1em;color:var(--muted);margin-bottom:7px}
+.ds-val{font-family:var(--f-display);font-weight:700;font-size:26px;letter-spacing:-0.5px}
+.ds-val.red{color:var(--red)}.ds-val.green{color:var(--green)}
+.ds-sub{font-size:12px;color:var(--muted);margin-top:4px}
+
+/* ── PIPELINE TAB ───────────────────────────────────── */
+.pipe-flow{display:flex;align-items:flex-start;gap:0;overflow-x:auto;padding-bottom:8px;margin-bottom:28px}
+.pipe-step{display:flex;flex-direction:column;align-items:center;min-width:100px;text-align:center}
+.pipe-node{width:42px;height:42px;border-radius:50%;background:var(--surface2);
+  border:1px solid var(--border);display:flex;align-items:center;justify-content:center;
+  font-size:17px;margin-bottom:8px}
+.pipe-node.lit{border-color:rgba(224,62,62,0.4);box-shadow:0 0 14px rgba(224,62,62,0.18)}
+.pipe-conn{flex:1;height:1px;background:var(--border);align-self:center;margin-bottom:34px;min-width:20px}
+.pipe-label{font-family:var(--f-mono);font-size:9px;color:var(--muted);letter-spacing:0.05em;text-align:center}
+
+/* ── API TAB ────────────────────────────────────────── */
+.code{background:rgba(255,255,255,0.03);border:1px solid var(--border);
+  border-radius:var(--r);padding:14px 16px;
+  font-family:var(--f-mono);font-size:12px;color:var(--muted);line-height:1.75;
+  overflow-x:auto;margin-top:10px;white-space:pre}
+.code .k{color:var(--blue)}.code .s{color:var(--green)}.code .c{color:#404960}.code .n{color:var(--amber)}
+
+/* ── FOOTER ─────────────────────────────────────────── */
+footer{border-top:1px solid var(--border);padding:22px 40px;
+  display:flex;align-items:center;justify-content:space-between;
+  font-family:var(--f-mono);font-size:11px;color:var(--muted)}
+.footer-links{display:flex;gap:18px}
+.footer-links a{color:var(--muted);text-decoration:none;transition:color 0.2s}
+.footer-links a:hover{color:var(--text)}
+
+/* ── SPINNER ────────────────────────────────────────── */
+.spin{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,0.25);
+  border-top-color:#fff;border-radius:50%;animation:spin 0.65s linear infinite;vertical-align:middle;margin-right:7px}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── RESPONSIVE ─────────────────────────────────────── */
+@media(max-width:960px){
+  nav{padding:14px 20px}.hero,.main{padding-left:20px;padding-right:20px}
+  .analyser-grid,.ds-grid,.examples{grid-template-columns:1fr}
+  .nav-tabs{display:none}}
+@media(max-width:600px){
+  .hero h1{font-size:30px;letter-spacing:-1.5px}
+  .hero-kpis{gap:24px}.attn-grid{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="page">
+
+<!-- ══ NAV ══════════════════════════════════════════ -->
+<nav>
+  <div class="logo">
+    <svg class="logo-mark" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="14" cy="14" r="12" stroke="#e03e3e" stroke-width="1.5" opacity="0.4"/>
+      <circle cx="14" cy="14" r="8"  stroke="#e03e3e" stroke-width="1"   opacity="0.6"/>
+      <path d="M14 5 L16.5 10.5 L22.5 11.5 L18 16 L19.5 22 L14 19 L8.5 22 L10 16 L5.5 11.5 L11.5 10.5 Z"
+            fill="#e03e3e" opacity="0.92"/>
+    </svg>
+    <span class="logo-word">Veritas<em>AI</em></span>
+  </div>
+
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="switchTab('analyser',this)">Analyser</button>
+    <button class="nav-tab"        onclick="switchTab('dataset',this)">Dataset</button>
+    <button class="nav-tab"        onclick="switchTab('pipeline',this)">Pipeline</button>
+    <button class="nav-tab"        onclick="switchTab('api',this)">API</button>
+  </div>
+
+  <div class="nav-right">
+    <div class="nav-status"><div class="pulse-dot"></div><span id="api-badge">OFFLINE</span></div>
+  </div>
+</nav>
+
+<!-- ══ HERO ══════════════════════════════════════════ -->
+<div class="hero">
+  <div class="hero-glow"></div>
+  <div class="hero-badge">⚡ 30-MINUTE EARLY DETECTION WINDOW</div>
+  <h1>Detect Misinformation<br/><em>Before It Spreads</em></h1>
+  <p class="hero-sub">Domain-agnostic fake news detection using cascade topology, temporal velocity, and linguistic fingerprints. Trained on FakeNewsNet — zero-shot on social media.</p>
+  <div class="hero-kpis">
+    <div><div class="kpi-val">2,139</div><div class="kpi-label">CUHK EVENTS</div></div>
+    <div><div class="kpi-val">23,196</div><div class="kpi-label">FNN ARTICLES</div></div>
+    <div><div class="kpi-val">30<sup>min</sup></div><div class="kpi-label">WINDOW</div></div>
+    <div><div class="kpi-val">4</div><div class="kpi-label">STREAMS</div></div>
+  </div>
+</div>
+
+<!-- ══ MAIN ══════════════════════════════════════════ -->
+<div class="main">
+
+<!-- ─ ANALYSER TAB ─────────────────────────────────── -->
+<div id="tab-analyser" class="tab-pane active">
+
+  <!-- Examples -->
+  <div class="examples">
+    <div class="ex-card" onclick="loadEx('f1')">
+      <div class="ex-tag fake">◆ FAKE EXAMPLE</div>
+      <div class="ex-text">BREAKING: Scientists EXPOSE shocking vaccine cover-up — government hiding the TRUTH!!!</div>
+    </div>
+    <div class="ex-card" onclick="loadEx('r1')">
+      <div class="ex-tag real">◆ REAL EXAMPLE</div>
+      <div class="ex-text">New peer-reviewed study confirms mRNA vaccine efficacy over 24-month follow-up period</div>
+    </div>
+    <div class="ex-card" onclick="loadEx('f2')">
+      <div class="ex-tag fake">◆ FAKE EXAMPLE</div>
+      <div class="ex-text">URGENT: Court ORDERS Obama to pay $400 million — mainstream media BLACKOUT on this scandal!</div>
+    </div>
+    <div class="ex-card" onclick="loadEx('r2')">
+      <div class="ex-tag real">◆ REAL EXAMPLE</div>
+      <div class="ex-text">Federal Reserve holds rates steady, citing continued progress on inflation reduction targets</div>
+    </div>
+  </div>
+
+  <!-- Analyser -->
+  <div class="analyser-grid">
+    <!-- Input -->
+    <div class="card">
+      <div class="card-label">News Input</div>
+
+      <label class="api-row">
+        <input type="checkbox" id="use-api" onchange="toggleApi()"/>
+        <span>USE BACKEND API (auto-detected)</span>
+      </label>
+      <div id="api-url-row" style="display:none;" class="field">
+        <label>API ENDPOINT</label>
+        <input type="text" id="api-url" value="/predict"/>
+      </div>
+
+      <div class="field">
+        <label>ARTICLE TITLE / CLAIM <span>*</span></label>
+        <textarea id="inp-title">BREAKING: Scientists EXPOSE shocking vaccine cover-up — government hiding the TRUTH!!!</textarea>
+      </div>
+
+      <div class="row2">
+        <div class="field">
+          <label>DOMAIN</label>
+          <select id="inp-domain">
+            <option value="social">Social Media (zero-shot)</option>
+            <option value="politics">Politics (training domain)</option>
+            <option value="entertainment">Entertainment (training domain)</option>
+            <option value="healthcare">Healthcare (zero-shot)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>VERACITY HINT <span title="0=fake, 1=real">(CUHK 0–1)</span></label>
+          <input type="number" id="inp-veracity" value="0.25" min="0" max="1" step="0.05"/>
+        </div>
+      </div>
+
+      <div class="row2">
+        <div class="field">
+          <label>REPLIES (30 min)</label>
+          <input type="number" id="inp-replies" value="18" min="0"/>
+        </div>
+        <div class="field">
+          <label>RETWEETS (30 min)</label>
+          <input type="number" id="inp-retweets" value="148" min="0"/>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>CASCADE DEPTH — <small>deeper = genuine discussion</small></label>
+        <div class="slider-row">
+          <input type="range" id="inp-depth" min="1" max="20" value="2"
+                 oninput="document.getElementById('v-depth').textContent=this.value"/>
+          <span class="slider-num" id="v-depth">2</span>
+        </div>
+      </div>
+      <div class="field">
+        <label>CASCADE WIDTH — <small>wider = star-shape = fake signal</small></label>
+        <div class="slider-row">
+          <input type="range" id="inp-width" min="1" max="100" value="48"
+                 oninput="document.getElementById('v-width').textContent=this.value"/>
+          <span class="slider-num" id="v-width">48</span>
+        </div>
+      </div>
+
+      <button class="btn btn-primary" id="btn-go" onclick="analyse()">Analyse Now</button>
+    </div>
+
+    <!-- Result -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
+        <div class="card-label" style="margin:0">Analysis Result</div>
+        <span style="font-family:var(--f-mono);font-size:11px;color:var(--muted)" id="result-ts">—</span>
+      </div>
+      <div class="result-panel">
+
+        <div class="verdict idle" id="verdict">
+          <div class="verdict-word" id="vword">Awaiting input</div>
+          <div class="verdict-conf" id="vconf">Submit an article to see result</div>
+        </div>
+
+        <div class="risk-wrap">
+          <div class="risk-hdr"><span>RISK SCORE</span><span id="risk-pct">—</span></div>
+          <div class="risk-track"><div class="risk-fill" id="risk-fill"></div></div>
+        </div>
+
+        <div>
+          <div style="font-family:var(--f-mono);font-size:10px;color:var(--muted);letter-spacing:0.08em;margin-bottom:10px">SIGNAL BREAKDOWN</div>
+          <div class="signals" id="signals"></div>
+        </div>
+
+        <div>
+          <div style="font-family:var(--f-mono);font-size:10px;color:var(--muted);letter-spacing:0.08em;margin-bottom:10px">STREAM ATTENTION WEIGHTS α β γ δ</div>
+          <div class="attn-grid">
+            <div class="attn-card" id="aw-ling"><div class="attn-icon">🔤</div><div class="attn-name">Linguistic</div><div class="attn-bar" id="ab-ling" style="width:25%"></div><div class="attn-pct" id="ap-ling">—</div></div>
+            <div class="attn-card" id="aw-struct"><div class="attn-icon">🕸</div><div class="attn-name">Structural</div><div class="attn-bar" id="ab-struct" style="width:25%"></div><div class="attn-pct" id="ap-struct">—</div></div>
+            <div class="attn-card" id="aw-topo"><div class="attn-icon">🌲</div><div class="attn-name">Topological</div><div class="attn-bar" id="ab-topo" style="width:25%"></div><div class="attn-pct" id="ap-topo">—</div></div>
+            <div class="attn-card" id="aw-temp"><div class="attn-icon">⚡</div><div class="attn-name">Temporal</div><div class="attn-bar" id="ab-temp" style="width:25%"></div><div class="attn-pct" id="ap-temp">—</div></div>
+          </div>
+        </div>
+
+        <div>
+          <div style="font-family:var(--f-mono);font-size:10px;color:var(--muted);letter-spacing:0.08em;margin-bottom:8px">30-MIN ENGAGEMENT VELOCITY</div>
+          <div class="chart-wrap"><canvas id="chart"></canvas></div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- History -->
+  <div class="card" style="padding:0;overflow:hidden">
+    <div style="padding:20px 24px 0">
+      <div class="hist-hdr">
+        <div class="hist-title">Analysis History</div>
+        <button class="btn-sm" onclick="clearHistory()">Clear</button>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr><th>Time</th><th>Claim</th><th>Verdict</th><th>Risk</th><th>Cascade D/W</th><th>Engine</th></tr>
+      </thead>
+      <tbody id="hist-body"><tr><td colspan="6" style="text-align:center;color:var(--muted);padding:26px">No analyses yet.</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ─ DATASET TAB ──────────────────────────────────── -->
+<div id="tab-dataset" class="tab-pane">
+  <div class="ds-grid">
+    <div class="ds-card"><div class="ds-label">CUHK TD-RvNN</div><div class="ds-val">2,139</div><div class="ds-sub">Zero-shot test events (T15+T16)</div></div>
+    <div class="ds-card"><div class="ds-label">FAKE EVENTS</div><div class="ds-val red">981</div><div class="ds-sub">false (575) + unverified (406)</div></div>
+    <div class="ds-card"><div class="ds-label">REAL EVENTS</div><div class="ds-val green">1,158</div><div class="ds-sub">true (579) + non-rumor (579)</div></div>
+    <div class="ds-card"><div class="ds-label">AVG NODES/TREE</div><div class="ds-val">50.7</div><div class="ds-sub">max 814, min 1</div></div>
+    <div class="ds-card"><div class="ds-label">FAKENEWSNET</div><div class="ds-val">23,196</div><div class="ds-sub">Training articles (articles)</div></div>
+    <div class="ds-card"><div class="ds-label">POLITICS (train)</div><div class="ds-val">1,056</div><div class="ds-sub">PolitiFact — domain 0</div></div>
+    <div class="ds-card"><div class="ds-label">ENTERTAIN. (train)</div><div class="ds-val">22,140</div><div class="ds-sub">GossipCop — domain 1</div></div>
+    <div class="ds-card"><div class="ds-label">TEMPORAL WINDOW</div><div class="ds-val">30<span style="font-size:14px">min</span></div><div class="ds-sub">30 bins × 1 min = 4 channels</div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-label">True Zero-Shot Domain Split</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:32px">
+      <div>
+        <p style="color:var(--muted);font-size:14px;line-height:1.7;margin-bottom:18px">
+          The GRL is trained to suppress domain-specific vocabulary across
+          <strong style="color:var(--text)">politics</strong> and <strong style="color:var(--text)">entertainment</strong>.
+          At test time, the model is applied to <strong style="color:var(--text)">social media cascades</strong>
+          (CUHK Twitter15+16) — a completely different domain it has never seen.
+          Accuracy &gt; 80% confirms true domain-agnosticism.
+        </p>
+        <div class="signals">
+          <div class="sig-row"><div class="sig-name">Train — Politics</div><div class="sig-track"><div class="sig-fill" style="width:5%;background:#4575b4"></div></div><div class="sig-pct">1,056</div></div>
+          <div class="sig-row"><div class="sig-name">Train — Entertainment</div><div class="sig-track"><div class="sig-fill" style="width:100%;background:#4575b4"></div></div><div class="sig-pct">22,140</div></div>
+          <div class="sig-row"><div class="sig-name">Zero-shot — Social</div><div class="sig-track"><div class="sig-fill" style="width:10%;background:var(--red)"></div></div><div class="sig-pct">2,139</div></div>
+          <div class="sig-row"><div class="sig-name">Zero-shot — Health</div><div class="sig-track"><div class="sig-fill" style="width:2%;background:var(--amber)"></div></div><div class="sig-pct">opt.</div></div>
+        </div>
+      </div>
+      <div>
+        <div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:18px">
+          <div style="font-family:var(--f-mono);font-size:10px;color:var(--muted);letter-spacing:0.08em;margin-bottom:12px">TOPOLOGY: FAKE vs REAL</div>
+          <div class="signals">
+            <div class="sig-row"><div class="sig-name">Fake — depth</div><div class="sig-track"><div class="sig-fill" style="width:80%;background:var(--red)"></div></div><div class="sig-pct">4.36</div></div>
+            <div class="sig-row"><div class="sig-name">Real — depth</div><div class="sig-track"><div class="sig-fill" style="width:90%;background:var(--green)"></div></div><div class="sig-pct">4.93</div></div>
+            <div class="sig-row"><div class="sig-name">Fake — width</div><div class="sig-track"><div class="sig-fill" style="width:87%;background:var(--red)"></div></div><div class="sig-pct">34.8</div></div>
+            <div class="sig-row"><div class="sig-name">Real — width</div><div class="sig-track"><div class="sig-fill" style="width:100%;background:var(--green)"></div></div><div class="sig-pct">47.7</div></div>
+            <div class="sig-row"><div class="sig-name">Fake — D/W ratio</div><div class="sig-track"><div class="sig-fill" style="width:46%;background:var(--red)"></div></div><div class="sig-pct">0.23</div></div>
+            <div class="sig-row"><div class="sig-name">Real — D/W ratio</div><div class="sig-track"><div class="sig-fill" style="width:32%;background:var(--green)"></div></div><div class="sig-pct">0.16</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ─ PIPELINE TAB ─────────────────────────────────── -->
+<div id="tab-pipeline" class="tab-pane">
+  <div class="card" style="margin-bottom:22px">
+    <div class="card-label">Quad-Stream Architecture</div>
+    <div class="pipe-flow">
+      <div class="pipe-step"><div class="pipe-node lit">📰</div><div class="pipe-label">RAW<br>INPUT</div></div>
+      <div class="pipe-conn"></div>
+      <div class="pipe-step"><div class="pipe-node lit">🔤</div><div class="pipe-label">ROBERTA<br>FROZEN×10</div></div>
+      <div class="pipe-conn"></div>
+      <div class="pipe-step"><div class="pipe-node lit">🕸</div><div class="pipe-label">GRAPHSAGE<br>GNN 16-D</div></div>
+      <div class="pipe-conn"></div>
+      <div class="pipe-step"><div class="pipe-node lit">🌲</div><div class="pipe-label">TREE-GRU<br>TOPOLOGY</div></div>
+      <div class="pipe-conn"></div>
+      <div class="pipe-step"><div class="pipe-node lit">⚡</div><div class="pipe-label">DILATED<br>TCN 4CH</div></div>
+      <div class="pipe-conn"></div>
+      <div class="pipe-step"><div class="pipe-node lit">⚖️</div><div class="pipe-label">ATTN<br>FUSION</div></div>
+      <div class="pipe-conn"></div>
+      <div class="pipe-step"><div class="pipe-node lit">🔄</div><div class="pipe-label">GRL<br>α-SCHED</div></div>
+      <div class="pipe-conn"></div>
+      <div class="pipe-step"><div class="pipe-node lit">🎯</div><div class="pipe-label">RISK<br>SCORE</div></div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:22px">
+    <div class="card">
+      <div class="card-label">Loss Function</div>
+      <div class="code">L<sub>total</sub> = <span class="n">1.0</span> × L<sub>veracity</sub>
+       + <span class="n">0.3</span> × L<sub>domain-GRL</sub>
+       + <span class="n">0.2</span> × L<sub>contrastive-NT-Xent</sub>
+
+pos_weight  = <span class="n">3.03</span>  <span class="c">← GossipCop class imbalance</span>
+temperature τ = <span class="n">1.0</span>  <span class="c">← NT-Xent alignment</span>
+grl_warmup  = <span class="n">5</span> epochs  <span class="c">← DANN schedule</span>
+frozen_layers = <span class="n">10</span><span class="c">/12 RoBERTa  ← no domain overfit</span></div>
+    </div>
+    <div class="card">
+      <div class="card-label">Hyperparameters</div>
+      <div class="code">epochs          = <span class="n">50</span>
+batch_size      = <span class="n">32</span>
+learning_rate   = <span class="n">2e-5</span>  <span class="c">← low for RoBERTa fine-tune</span>
+weight_decay    = <span class="n">1e-4</span>
+gradient_clip   = <span class="n">1.0</span>
+early_stopping  = <span class="n">8</span> epochs patience
+grl_alpha_max   = <span class="n">1.0</span>
+zeroshot_thresh = <span class="n">0.80</span>  <span class="c">← accuracy target</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ─ API TAB ──────────────────────────────────────── -->
+<div id="tab-api" class="tab-pane">
+  <div class="card">
+    <div class="card-label">REST API Reference — FastAPI · localhost:8000</div>
+    <p style="color:var(--muted);font-size:14px;margin-bottom:24px">
+      Start: <code style="font-family:var(--f-mono);font-size:12px;color:var(--blue)">uvicorn main:app --host 0.0.0.0 --port 8000</code>
+      &nbsp;&nbsp;·&nbsp;&nbsp; Docs: <a href="/docs" style="color:var(--blue)" target="_blank">/docs</a>
+    </p>
+
+    <div style="display:flex;flex-direction:column;gap:22px">
+      <div>
+        <div style="font-family:var(--f-mono);font-size:11px;color:var(--muted);letter-spacing:0.08em;margin-bottom:8px">GET /health</div>
+        <div class="code"><span class="k">curl</span> http://localhost:8000/health
+
+<span class="c">→ {"status":"ok","model_loaded":false,"device":"cpu","version":"1.0.0"}</span></div>
+      </div>
+
+      <div>
+        <div style="font-family:var(--f-mono);font-size:11px;color:var(--muted);letter-spacing:0.08em;margin-bottom:8px">POST /predict</div>
+        <div class="code"><span class="k">curl</span> -X POST http://localhost:8000/predict \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d <span class="s">'{
+    "title": "BREAKING: Scientists EXPOSE shocking cover-up!!!",
+    "num_replies": 18, "num_retweets": 148,
+    "veracity_score_hint": 0.25,
+    "tree_depth": 2, "tree_width": 48,
+    "domain": "social"
+  }'</span>
+
+<span class="c">→ {
+    "risk_score": 0.7841,
+    "label": "fake",
+    "confidence": 0.7841,
+    "signals": { "star_score": 0.884, "linguistic_score": 0.71, ... },
+    "attention_weights": { "linguistic": 0.31, "structural": 0.42, ... },
+    "engine": "rule-based",
+    "domain_note": "CUHK social media (Zero-shot domain 2)"
+  }</span></div>
+      </div>
+
+      <div>
+        <div style="font-family:var(--f-mono);font-size:11px;color:var(--muted);letter-spacing:0.08em;margin-bottom:8px">POST /predict/batch — up to 50 articles</div>
+        <div class="code"><span class="k">curl</span> -X POST http://localhost:8000/predict/batch \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d <span class="s">'{"items": [{"title": "..."}, {"title": "..."}]}'</span></div>
+      </div>
+
+      <div>
+        <div style="font-family:var(--f-mono);font-size:11px;color:var(--muted);letter-spacing:0.08em;margin-bottom:8px">Python SDK</div>
+        <div class="code"><span class="k">import</span> requests
+
+resp = requests.post(<span class="s">"http://localhost:8000/predict"</span>, json={
+    <span class="s">"title"</span>: <span class="s">"BREAKING: vaccine cover-up EXPOSED!!!"</span>,
+    <span class="s">"num_replies"</span>: <span class="n">18</span>, <span class="s">"num_retweets"</span>: <span class="n">148</span>,
+    <span class="s">"veracity_score_hint"</span>: <span class="n">0.25</span>,
+    <span class="s">"tree_depth"</span>: <span class="n">2</span>, <span class="s">"tree_width"</span>: <span class="n">48</span>,
+    <span class="s">"domain"</span>: <span class="s">"social"</span>,
+})
+result = resp.json()
+<span class="k">print</span>(f<span class="s">"Label: {result['label']}  Risk: {result['risk_score']:.1%}"</span>)
+<span class="c"># → Label: fake  Risk: 78.4%</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div><!-- /main -->
+
+<!-- ══ FOOTER ═════════════════════════════════════════ -->
+<footer>
+  <div>VeritasAI v1.0 · Early Fake News Detection · CUHK TD-RvNN + FakeNewsNet</div>
+  <div class="footer-links">
+    <a href="https://github.com/KaiDMML/FakeNewsNet" target="_blank">FakeNewsNet</a>
+    <a href="https://github.com/majingCUHK/Rumor_RvNN" target="_blank">Rumor_RvNN</a>
+    <a href="/docs" target="_blank">API Docs</a>
+  </div>
+</footer>
+</div>
+
+<script>
+// ── DATA ──────────────────────────────────────────────────────────
+const EXAMPLES = {
+  f1:{ title:"BREAKING: Scientists EXPOSE shocking vaccine cover-up — government hiding the TRUTH!!!",
+       replies:18,retweets:148,depth:2,width:48,veracity:0.25,domain:"social" },
+  f2:{ title:"URGENT: Court ORDERS Obama to pay $400 million — mainstream media BLACKOUT on this scandal!",
+       replies:22,retweets:165,depth:1,width:62,veracity:0.19,domain:"social" },
+  r1:{ title:"New peer-reviewed study confirms mRNA vaccine efficacy over 24-month follow-up period",
+       replies:88,retweets:320,depth:6,width:12,veracity:0.82,domain:"social" },
+  r2:{ title:"Federal Reserve holds rates steady, citing continued progress on inflation reduction targets",
+       replies:65,retweets:210,depth:5,width:18,veracity:0.80,domain:"politics" },
+};
+
+// ── TABS ──────────────────────────────────────────────────────────
+function switchTab(id, btn){
+  document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+id).classList.add('active');
+  if(btn) btn.classList.add('active');
+}
+
+// ── EXAMPLES ─────────────────────────────────────────────────────
+function loadEx(k){
+  const e=EXAMPLES[k]; if(!e) return;
+  document.getElementById('inp-title').value   = e.title;
+  document.getElementById('inp-replies').value = e.replies;
+  document.getElementById('inp-retweets').value= e.retweets;
+  document.getElementById('inp-depth').value   = e.depth;
+  document.getElementById('v-depth').textContent=e.depth;
+  document.getElementById('inp-width').value   = e.width;
+  document.getElementById('v-width').textContent=e.width;
+  document.getElementById('inp-veracity').value= e.veracity;
+  document.getElementById('inp-domain').value  = e.domain;
+}
+
+// ── API TOGGLE ────────────────────────────────────────────────────
+function toggleApi(){
+  const on=document.getElementById('use-api').checked;
+  document.getElementById('api-url-row').style.display=on?'block':'none';
+}
+
+// ── LOCAL PREDICTION ENGINE ───────────────────────────────────────
+const HYPE = ['BREAKING','SHOCKING','EXPOSED','SCANDAL','SECRET','URGENT','COVER-UP','HIDDEN','TRUTH','BOMBSHELL','LEAKED','ALERT'];
+
+function localPredict(d){
+  const t0=performance.now();
+  const T=d.title, TU=T.toUpperCase();
+  const dw=d.depth/Math.max(d.width,1);
+  const star=1-Math.min(dw/5,1);
+  const hyp=HYPE.reduce((a,w)=>a+(TU.includes(w)?1:0),0);
+  const caps=[...T].filter(c=>c>='A'&&c<='Z').length/Math.max(T.length,1);
+  const excl=(T.match(/!/g)||[]).length;
+  const ling=Math.min(hyp*0.30+caps*0.40+excl*0.05,1);
+  const eng=d.replies/Math.max(d.retweets,1);
+  const temp=Math.min(eng/3,1);
+  const vInv=1-d.veracity;
+  const risk=Math.min(0.35*star+0.25*ling+0.20*vInv+0.10*temp+0.10*Math.min(hyp/4,1),1);
+  const rw=[ling,star,1-dw/5,temp],sw=Math.max(rw.reduce((a,b)=>a+b,0),1e-6);
+  const attn={linguistic:+(rw[0]/sw).toFixed(3),structural:+(rw[1]/sw).toFixed(3),
+              topological:+(rw[2]/sw).toFixed(3),temporal:+(rw[3]/sw).toFixed(3)};
+  return {
+    risk_score:+risk.toFixed(4),label:risk>=0.5?'fake':'real',
+    confidence:+(risk>=0.5?risk:1-risk).toFixed(4),
+    signals:{star_score:+star.toFixed(3),linguistic_score:+ling.toFixed(3),
+             engagement_ratio:+Math.min(eng/3,1).toFixed(3),
+             veracity_inverse:+vInv.toFixed(3),temporal_score:+temp.toFixed(3)},
+    attention_weights:attn,
+    processing_time_ms:+(performance.now()-t0).toFixed(2),
+    engine:'rule-based'
+  };
+}
+
+// ── ANALYSE ───────────────────────────────────────────────────────
+let history=[];
+
+async function analyse(){
+  const btn=document.getElementById('btn-go');
+  const title=document.getElementById('inp-title').value.trim();
+  if(!title) return;
+
+  btn.classList.add('busy');
+  btn.innerHTML='<span class="spin"></span>Analysing...';
+
+  const d={
+    title,
+    replies: +document.getElementById('inp-replies').value||0,
+    retweets:+document.getElementById('inp-retweets').value||0,
+    depth:   +document.getElementById('inp-depth').value||1,
+    width:   +document.getElementById('inp-width').value||1,
+    veracity:+document.getElementById('inp-veracity').value||0.5,
+    domain:   document.getElementById('inp-domain').value,
+  };
+
+  await new Promise(r=>setTimeout(r,400));
+
+  let result;
+  if(document.getElementById('use-api').checked){
+    try{
+      const url=document.getElementById('api-url').value;
+      const resp=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({title:d.title,num_replies:d.replies,num_retweets:d.retweets,
+          veracity_score_hint:d.veracity,tree_depth:d.depth,tree_width:d.width,domain:d.domain})});
+      result=await resp.json();
+    }catch(e){ result=localPredict(d); }
+  } else { result=localPredict(d); }
+
+  btn.classList.remove('busy');
+  btn.innerHTML='Analyse Now';
+
+  renderResult(result,d);
+  history.unshift({ts:new Date().toLocaleTimeString(),d,result});
+  renderHistory();
+}
+
+// ── RENDER RESULT ─────────────────────────────────────────────────
+const SIG_COLORS={
+  star_score:'#e03e3e',linguistic_score:'#f59e0b',
+  engagement_ratio:'#25c26e',veracity_inverse:'#38bdf8',temporal_score:'#a855f7'
+};
+const SIG_LABELS={
+  star_score:'Tree Shape (star)',linguistic_score:'Linguistic Style',
+  engagement_ratio:'Engagement Ratio',veracity_inverse:'Veracity Inverse',
+  temporal_score:'Temporal Velocity'
+};
+
+function renderResult(r,d){
+  const{risk_score,label,confidence,signals,attention_weights}=r;
+
+  // Verdict
+  const vEl=document.getElementById('verdict');
+  vEl.className='verdict '+label;
+  document.getElementById('vword').textContent=label==='fake'?'⚠ FAKE':'✓ REAL';
+  document.getElementById('vconf').innerHTML=
+    `Confidence <strong>${(confidence*100).toFixed(1)}%</strong> · ${r.engine||'local'} · ${r.processing_time_ms||'—'}ms`;
+
+  // Risk meter
+  document.getElementById('risk-fill').style.width=(risk_score*100).toFixed(1)+'%';
+  document.getElementById('risk-pct').textContent=(risk_score*100).toFixed(1)+'%';
+
+  // Time
+  document.getElementById('result-ts').textContent=new Date().toLocaleTimeString();
+
+  // Signals
+  const sigEl=document.getElementById('signals');
+  sigEl.innerHTML='';
+  Object.entries(signals).forEach(([k,v])=>{
+    const color=SIG_COLORS[k]||'#666',pct=(v*100).toFixed(0),label=SIG_LABELS[k]||k;
+    sigEl.innerHTML+=`<div class="sig-row">
+      <div class="sig-name">${label}</div>
+      <div class="sig-track"><div class="sig-fill" style="width:${pct}%;background:${color}"></div></div>
+      <div class="sig-pct">${pct}%</div></div>`;
+  });
+
+  // Attention
+  const STREAMS=['linguistic','structural','topological','temporal'];
+  const maxW=Math.max(...Object.values(attention_weights));
+  STREAMS.forEach(s=>{
+    const w=attention_weights[s]||0,pct=(w*100).toFixed(0);
+    document.getElementById('ab-'+s.slice(0,4)).style.width=pct+'%';
+    document.getElementById('ap-'+s.slice(0,4)).textContent=pct+'%';
+    document.getElementById('aw-'+s.slice(0,4)).classList.toggle('top',w===maxW);
+  });
+
+  // Chart
+  drawChart(d,label);
+}
+
+function drawChart(d,label){
+  const canvas=document.getElementById('chart');
+  const ctx=canvas.getContext('2d');
+  const dpr=window.devicePixelRatio||1;
+  canvas.width =canvas.offsetWidth *dpr;
+  canvas.height=canvas.offsetHeight*dpr;
+  ctx.scale(dpr,dpr);
+  const W=canvas.offsetWidth,H=canvas.offsetHeight;
+  const BINS=30,pad={l:8,r:8,t:6,b:18};
+  const pw=W-pad.l-pad.r,ph=H-pad.t-pad.b;
+  const bw=pw/BINS;
+
+  // Generate plausible velocity
+  const isFake=label==='fake';
+  const vel=new Float32Array(BINS);
+  for(let i=0;i<BINS;i++){
+    if(isFake) vel[i]=Math.max(0,1-i*0.11)*(0.7+Math.random()*0.3)*(d.retweets/200);
+    else        vel[i]=Math.min(1,i*0.055+0.2)*(0.5+Math.random()*0.25)*(d.replies/120);
+  }
+  const mx=Math.max(...vel,0.001);
+  const norm=Array.from(vel).map(v=>v/mx);
+
+  ctx.clearRect(0,0,W,H);
+
+  // Grid
+  ctx.strokeStyle='rgba(255,255,255,0.04)'; ctx.lineWidth=1;
+  [0.25,0.5,0.75,1.0].forEach(v=>{
+    const y=pad.t+ph*(1-v);
+    ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(pad.l+pw,y); ctx.stroke();
+  });
+
+  // 5-min mark
+  const x5=pad.l+(5/BINS)*pw;
+  ctx.strokeStyle='rgba(255,255,255,0.1)'; ctx.setLineDash([3,3]);
+  ctx.beginPath(); ctx.moveTo(x5,pad.t); ctx.lineTo(x5,pad.t+ph); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle='rgba(255,255,255,0.25)'; ctx.font='8px DM Mono'; ctx.fillText('5m',x5+3,pad.t+10);
+
+  const color=isFake?'#e03e3e':'#25c26e';
+  const grad=ctx.createLinearGradient(0,pad.t,0,pad.t+ph);
+  grad.addColorStop(0,isFake?'rgba(224,62,62,0.35)':'rgba(37,194,110,0.3)');
+  grad.addColorStop(1,'rgba(0,0,0,0)');
+
+  ctx.beginPath(); ctx.moveTo(pad.l,pad.t+ph);
+  norm.forEach((v,i)=>{
+    const x=pad.l+i*bw+bw/2,y=pad.t+ph*(1-v);
+    i===0?ctx.lineTo(x,y):ctx.lineTo(x,y);
+  });
+  ctx.lineTo(pad.l+pw,pad.t+ph); ctx.closePath();
+  ctx.fillStyle=grad; ctx.fill();
+
+  ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=2;
+  norm.forEach((v,i)=>{
+    const x=pad.l+i*bw+bw/2,y=pad.t+ph*(1-v);
+    i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  });
+  ctx.stroke();
+
+  ctx.fillStyle='rgba(255,255,255,0.25)'; ctx.font='8px DM Mono';
+  [0,10,20,29].forEach(i=>ctx.fillText(i+'m',pad.l+i*bw+bw/2-6,H-2));
+}
+
+// ── HISTORY ──────────────────────────────────────────────────────
+function renderHistory(){
+  const tb=document.getElementById('hist-body');
+  if(!history.length){
+    tb.innerHTML='<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:26px">No analyses yet.</td></tr>';
+    return;
+  }
+  tb.innerHTML=history.slice(0,20).map(({ts,d,result})=>{
+    const{label,risk_score,confidence,engine}=result;
+    const title=d.title.length>52?d.title.slice(0,49)+'…':d.title;
+    const dw=(d.depth/Math.max(d.width,1)).toFixed(2);
+    return `<tr>
+      <td style="font-family:var(--f-mono);font-size:11px;color:var(--muted)">${ts}</td>
+      <td style="max-width:240px;font-size:13px">${title}</td>
+      <td><span class="badge ${label}"><span class="bd"></span>${label.toUpperCase()}</span></td>
+      <td style="font-family:var(--f-mono);font-size:12px">${(risk_score*100).toFixed(1)}%</td>
+      <td style="font-family:var(--f-mono);font-size:11px;color:var(--muted)">${d.depth}/${d.width}=${dw}</td>
+      <td style="font-family:var(--f-mono);font-size:11px;color:var(--muted)">${engine||'local'}</td>
+    </tr>`;
+  }).join('');
+}
+
+function clearHistory(){ history=[]; renderHistory(); }
+
+// ── API BASE URL (auto-detects host for local + production) ───────
+const API_BASE = window.location.hostname==='localhost'||window.location.hostname==='127.0.0.1'
+  ? 'http://'+window.location.hostname+':8000'
+  : window.location.origin;
+
+// Pre-fill API URL field with correct base
+document.addEventListener('DOMContentLoaded',()=>{
+  const el=document.getElementById('api-url');
+  if(el) el.value=API_BASE+'/predict';
+});
+
+// ── API STATUS PING ───────────────────────────────────────────────
+async function pingApi(){
+  try{
+    const r=await fetch(API_BASE+'/health',{signal:AbortSignal.timeout(2000)});
+    const d=await r.json();
+    document.getElementById('api-badge').textContent=
+      d.model_loaded?'API·NEURAL':'API·RULES';
+  }catch{
+    document.getElementById('api-badge').textContent='OFFLINE';
+  }
+}
+pingApi(); setInterval(pingApi,10000);
+
+// ── KEYBOARD ──────────────────────────────────────────────────────
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter') analyse();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: veritasai
+    runtime: python
+    buildCommand: pip install -r deploy/requirements.txt
+    startCommand: uvicorn deploy.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.0
+    healthCheckPath: /health
+    autoDeploy: true

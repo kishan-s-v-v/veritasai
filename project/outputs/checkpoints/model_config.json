@@ -1,0 +1,9 @@
+{
+  "roberta_name": "roberta-base",
+  "frozen_layers": 10,
+  "stream_dim": 256,
+  "node_feat_dim": 16,
+  "num_domains": 3,
+  "grl_alpha_max": 1.0,
+  "grl_warmup_epochs": 5
+}
